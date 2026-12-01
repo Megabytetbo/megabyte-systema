@@ -1234,12 +1234,12 @@ export default function Home() {
 
         const c1 = document.getElementById('chartMeses');
         if (c1) new Chart(c1, {
-          type: 'line',
+          type: 'bar',
           data: {
             labels: mesesFiltrados.map((m: any) => m.label),
             datasets: [
-              { label: 'Facturado', data: mesesFiltrados.map((m: any) => m.facturado), borderColor: '#60a5fa', backgroundColor: '#60a5fa22', fill: true, tension: 0.35, pointRadius: 3 },
-              { label: 'Cobrado', data: mesesFiltrados.map((m: any) => m.cobrado), borderColor: '#00d957', backgroundColor: '#00c34722', fill: true, tension: 0.35, pointRadius: 3 },
+              { label: 'Facturado', data: mesesFiltrados.map((m: any) => m.facturado), backgroundColor: '#60a5fa', borderRadius: 4, maxBarThickness: 24 },
+              { label: 'Cobrado', data: mesesFiltrados.map((m: any) => m.cobrado), backgroundColor: '#00c347', borderRadius: 4, maxBarThickness: 24 },
             ]
           },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
