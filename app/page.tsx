@@ -26,6 +26,7 @@ export default function Home() {
   const [presupuestoImporte, setPresupuestoImporte] = useState('');
   const [presupuestoDetalle, setPresupuestoDetalle] = useState('');
   const [presupuestoAviso, setPresupuestoAviso] = useState('');
+  const [periodoMetricas, setPeriodoMetricas] = useState('anio');
   const [presupuestoAvisoRechazado, setPresupuestoAvisoRechazado] = useState(false);
   const presupuestoEstados = useRef<Record<string,string>>({});
   const presupuestoInicializado = useRef(false);
@@ -1193,6 +1194,20 @@ export default function Home() {
     return () => window.removeEventListener('keydown', handleKey);
   }, [section]);
 
+  const fechaMetrica = (valor: any) => {
+    const str = String(valor || '');
+    const m = str.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/);
+    return m ? new Date(Number(m[3]), Number(m[2])-1, Number(m[1])) : new Date(str);
+  };
+  const hoyMetricas = new Date();
+  const inicioMetricas = periodoMetricas === '7dias' ? new Date(hoyMetricas.getFullYear(), hoyMetricas.getMonth(), hoyMetricas.getDate()-6) : periodoMetricas === 'mes' ? new Date(hoyMetricas.getFullYear(), hoyMetricas.getMonth(), 1) : new Date(hoyMetricas.getFullYear(), 0, 1);
+  const finMetricas = new Date(hoyMetricas.getFullYear(), hoyMetricas.getMonth(), hoyMetricas.getDate()+1);
+  const repsMetricas = repairs.filter(r => { const d = fechaMetrica(r.fecha); return d >= inicioMetricas && d < finMetricas; });
+  const periodosMetricas = Array.from({length: periodoMetricas === 'anio' ? hoyMetricas.getMonth()+1 : periodoMetricas === 'mes' ? hoyMetricas.getDate() : 7}, (_,i) => periodoMetricas === 'anio' ? new Date(hoyMetricas.getFullYear(), i, 1) : new Date(inicioMetricas.getFullYear(), inicioMetricas.getMonth(), inicioMetricas.getDate()+i));
+  const claveMetrica = (d: Date) => periodoMetricas === 'anio' ? `${d.getFullYear()}-${d.getMonth()}` : `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  const presupuestoMetricas = ['aprobado','rechazado','pendiente'].map(estado => repsMetricas.filter(r => r.presupuesto_publicado && r.presupuesto_estado === estado).length);
+  const formatoMetrica = (n: number) => '$ ' + n.toLocaleString('es-UY', {maximumFractionDigits: 0});
+
   // ── Gráficas de finanzas ─────────────────────────────────────────────────
   useEffect(() => {
     if (section !== 'finanzas') return;
@@ -1206,48 +1221,25 @@ export default function Home() {
           const existing = Chart.getChart(id);
           if (existing) existing.destroy();
         });
-        const isDark = document.documentElement.classList.contains('dark') ||
-          window.matchMedia('(prefers-color-scheme: dark)').matches;
+        const isDark = darkMode;
         const gridColor = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.06)';
-        const tickColor = isDark ? '#888' : '#aaa';
+        const tickColor = isDark ? '#cbd5e1' : '#475569';
 
-        const mesesLabelsL = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-        const ing = Array(12).fill(0);
-        const cob = Array(12).fill(0);
-        repairs.forEach((r: any) => {
-          if (r.fecha) {
-            const parts = r.fecha.split('/');
-            const mes = parts.length === 3 ? parseInt(parts[1]) - 1 : new Date(r.fecha).getMonth();
-            if (mes >= 0 && mes < 12) {
-              ing[mes] += Number(r.costo || 0);
-              cob[mes] += Number(r.entrega || 0);
-            }
-          }
+        const mesesFiltrados = periodosMetricas.map(d => {
+          const filas = repsMetricas.filter(r => claveMetrica(fechaMetrica(r.fecha)) === claveMetrica(d));
+          return { label: d.toLocaleDateString('es-UY', periodoMetricas === 'anio' ? {month:'short'} : {day:'numeric',month:'short'}), facturado: filas.reduce((a,r)=>a+Number(r.costo||0),0), cobrado: filas.reduce((a,r)=>a+Number(r.entrega||0),0) };
         });
-        const mesesFiltrados = mesesLabelsL.map((l, i) => ({ label: l, facturado: ing[i], cobrado: cob[i] }))
-          .filter(m => m.facturado > 0 || m.cobrado > 0);
-
-        const estadosList = [
-          { label: 'Pendiente', count: repairs.filter((r: any) => r.estado === 'Pendiente').length, color: '#EF9F27' },
-          { label: 'En diagnóstico', count: repairs.filter((r: any) => r.estado === 'En diagnóstico').length, color: '#D69E31' },
-          { label: 'En diagnóstico', count: repairs.filter(r => r.estado === 'En diagnóstico').length, color: '#D69E31' },
-    { label: 'En reparación', count: repairs.filter((r: any) => r.estado === 'En reparación').length, color: '#378ADD' },
-          { label: 'Reparado', count: repairs.filter((r: any) => r.estado === 'Reparado').length, color: '#639922' },
-          { label: 'Entregado', count: repairs.filter((r: any) => r.estado === 'Entregado').length, color: '#888780' },
-        ].filter(e => e.count > 0);
-
-        const eqCount: any = {};
-        repairs.forEach((r: any) => { eqCount[r.equipo] = (eqCount[r.equipo] || 0) + 1; });
-        const equiposList = Object.entries(eqCount).sort((a: any, b: any) => b[1] - a[1]).slice(0, 5);
+        const estadosList = estadosData;
+        const equiposList = equiposData;
 
         const c1 = document.getElementById('chartMeses');
         if (c1) new Chart(c1, {
-          type: 'bar',
+          type: 'line',
           data: {
             labels: mesesFiltrados.map((m: any) => m.label),
             datasets: [
-              { label: 'Facturado', data: mesesFiltrados.map((m: any) => m.facturado), backgroundColor: '#378ADD', borderRadius: 4 },
-              { label: 'Cobrado', data: mesesFiltrados.map((m: any) => m.cobrado), backgroundColor: '#639922', borderRadius: 4 },
+              { label: 'Facturado', data: mesesFiltrados.map((m: any) => m.facturado), borderColor: '#60a5fa', backgroundColor: '#60a5fa22', fill: true, tension: 0.35, pointRadius: 3 },
+              { label: 'Cobrado', data: mesesFiltrados.map((m: any) => m.cobrado), borderColor: '#00d957', backgroundColor: '#00c34722', fill: true, tension: 0.35, pointRadius: 3 },
             ]
           },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
@@ -1265,7 +1257,7 @@ export default function Home() {
         const c3 = document.getElementById('chartEquipos');
         if (c3) new Chart(c3, {
           type: 'bar',
-          data: { labels: equiposList.map((e: any) => e[0]), datasets: [{ data: equiposList.map((e: any) => e[1]), backgroundColor: '#534AB7', borderRadius: 4 }] },
+          data: { labels: equiposList.map((e: any) => e[0]), datasets: [{ data: equiposList.map((e: any) => e[1]), backgroundColor: '#00c347', borderRadius: 8 }] },
           options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
             scales: { x: { ticks: { color: tickColor, font: { size: 11 } }, grid: { color: gridColor }, border: { display: false } },
                       y: { ticks: { color: tickColor, font: { size: 11 } }, grid: { display: false }, border: { display: false } } } }
@@ -1283,7 +1275,7 @@ export default function Home() {
     };
     const timer = setTimeout(loadCharts, 100);
     return () => clearTimeout(timer);
-  }, [section, repairs]);
+  }, [section, repairs, periodoMetricas, darkMode]);
 
   // ── Gráfica de ventas por mes (Finanzas de Ventas) ──────────────────────────
   useEffect(() => {
@@ -1298,30 +1290,20 @@ export default function Home() {
         if (existing) existing.destroy();
         const c = document.getElementById('chartVentasMeses');
         if (!c) return;
-        const isDark = document.documentElement.classList.contains('dark') ||
-          window.matchMedia('(prefers-color-scheme: dark)').matches;
+        const isDark = darkMode;
         const gridColor = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.06)';
-        const tickColor = isDark ? '#888' : '#aaa';
+        const tickColor = isDark ? '#cbd5e1' : '#475569';
 
-        const mesesLabelsV = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-        const totalesPorMes: { [key: string]: number } = {};
-        ventasList.filter((v: any) => !v.anulada).forEach((v: any) => {
-          const d = new Date(v.fecha);
-          const key = `${d.getFullYear()}-${d.getMonth()}`;
-          totalesPorMes[key] = (totalesPorMes[key] || 0) + Number(v.total || 0);
-        });
-        const clavesOrdenadas = Object.keys(totalesPorMes).sort();
-        const labelsFinal = clavesOrdenadas.map(k => {
-          const [anio, mes] = k.split('-').map(Number);
-          return `${mesesLabelsV[mes]} ${String(anio).slice(2)}`;
-        });
-        const datosFinal = clavesOrdenadas.map(k => totalesPorMes[k]);
+        const hoy = new Date();
+        const meses = Array.from({length: 12}, (_,i) => new Date(hoy.getFullYear(), hoy.getMonth()-11+i, 1));
+        const labelsFinal = meses.map(d => d.toLocaleDateString('es-UY', {month:'short',year:'2-digit'}));
+        const datosFinal = meses.map(m => ventasList.filter(v => { const d = fechaMetrica(v.fecha); return !v.anulada && d.getFullYear() === m.getFullYear() && d.getMonth() === m.getMonth(); }).reduce((a,v)=>a+Number(v.total||0),0));
 
         new Chart(c, {
           type: 'bar',
           data: {
             labels: labelsFinal,
-            datasets: [{ label: 'Vendido', data: datosFinal, backgroundColor: '#22c55e', borderRadius: 4 }]
+            datasets: [{ label: 'Vendido', data: datosFinal, backgroundColor: '#22c55e', borderRadius: 8, maxBarThickness: 38 }]
           },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
             scales: { x: { ticks: { color: tickColor, font: { size: 11 } }, grid: { color: gridColor }, border: { display: false } },
@@ -1340,7 +1322,7 @@ export default function Home() {
     };
     const timer = setTimeout(loadChartVentas, 100);
     return () => clearTimeout(timer);
-  }, [section, subVenta, ventasList]);
+  }, [section, subVenta, ventasList, darkMode]);
 
   // ── Estadísticas ──────────────────────────────────────────────────────────
   const totalCobrado = repairs.reduce((acc, r) => acc + Number(r.entrega || 0), 0);
@@ -1357,29 +1339,16 @@ export default function Home() {
   const clienteVIP = Object.keys(clientesCount).sort((a, b) => clientesCount[b] - clientesCount[a])[0] || 'Sin datos';
 
   // ── Datos para gráficas de finanzas ─────────────────────────────────────
-  const mesesLabels = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-  const ingresosPorMes = Array(12).fill(0);
-  const cobradoPorMes = Array(12).fill(0);
-  repairs.forEach((r) => {
-    if (r.fecha) {
-      const parts = r.fecha.split('/');
-      const mes = parts.length === 3 ? parseInt(parts[1]) - 1 : new Date(r.fecha).getMonth();
-      if (mes >= 0 && mes < 12) {
-        ingresosPorMes[mes] += Number(r.costo || 0);
-        cobradoPorMes[mes] += Number(r.entrega || 0);
-      }
-    }
-  });
-  const mesesConDatos = mesesLabels.map((l, i) => ({ label: l, facturado: ingresosPorMes[i], cobrado: cobradoPorMes[i] }))
-    .filter(m => m.facturado > 0 || m.cobrado > 0);
   const estadosData = [
-    { label: 'Pendiente', count: repairs.filter(r => r.estado === 'Pendiente').length, color: '#EF9F27' },
-    { label: 'En reparación', count: repairs.filter(r => r.estado === 'En reparación').length, color: '#378ADD' },
-    { label: 'Reparado', count: repairs.filter(r => r.estado === 'Reparado').length, color: '#639922' },
-    { label: 'Entregado', count: repairs.filter(r => r.estado === 'Entregado').length, color: '#888780' },
-  ].filter(e => e.count > 0);
-  const equiposData = Object.entries(equiposCount)
-    .sort((a: any, b: any) => b[1] - a[1]).slice(0, 5);
+    { label: 'Pendiente', color: '#EF9F27' },
+    { label: 'En diagnóstico', color: '#D69E31' },
+    { label: 'En reparación', color: '#378ADD' },
+    { label: 'Reparado', color: '#a855f7' },
+    { label: 'Entregado', color: '#00c347' },
+  ].map(e => ({...e, count: repsMetricas.filter(r=>r.estado===e.label).length})).filter(e=>e.count>0);
+  const equiposMetricas: Record<string,number> = {};
+  repsMetricas.forEach(r=>{ const nombre = String(r.equipo || 'Sin equipo').split(' ')[0]; equiposMetricas[nombre]=(equiposMetricas[nombre]||0)+1; });
+  const equiposData = Object.entries(equiposMetricas).sort((a,b)=>b[1]-a[1]).slice(0,5);
 
   const getNivelCliente = (cantidad: number) => {
     if (cantidad >= 5) return { texto: 'VIP ⭐', color: 'text-yellow-400' };
@@ -1893,18 +1862,19 @@ export default function Home() {
             <div className="mb-8">
               <h1 className={`text-2xl font-bold ${t.text}`}>Finanzas</h1>
               <p className={`${t.subtext} text-sm mt-1`}>Estado financiero del taller</p>
+              <div className="flex flex-wrap gap-2 mt-4">{[['7dias','7 días'],['mes','Este mes'],['anio','Este año']].map(([v,l])=><button key={v} onClick={()=>setPeriodoMetricas(v)} className={`px-4 py-2 rounded-xl text-sm font-semibold ${periodoMetricas===v ? 'bg-[#00c347] text-black' : `${t.card} border ${t.text}`}`}>{l}</button>)}</div><p className={`text-xs mt-2 ${t.subtext}`}>Período según fecha de ingreso de la orden</p>
             </div>
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
               {[
-                { label: 'Reparaciones totales', value: repairs.length, color: 'text-[#00d957]' },
-                { label: 'Pendientes', value: repairs.filter(r => r.estado === 'Pendiente').length, color: 'text-yellow-400' },
-                { label: 'Entregados', value: repairs.filter(r => r.estado === 'Entregado').length, color: 'text-[#00c347]' },
-                { label: 'Facturación total', value: `$ ${totalTrabajos}`, color: 'text-blue-400' },
-                { label: 'Total cobrado', value: `$ ${totalCobrado}`, color: 'text-[#00d957]' },
-                { label: 'Saldo pendiente', value: `$ ${totalPendiente}`, color: 'text-red-400' },
-                { label: 'Promedio por reparación', value: `$ ${promedio}`, color: 'text-purple-400' },
-                { label: 'Equipo más reparado', value: equipoTop, color: 'text-[#00d957]', small: true },
-                { label: 'Cliente VIP', value: clienteVIP, color: 'text-yellow-400', small: true },
+                { label: 'Reparaciones totales', value: repsMetricas.length, color: 'text-[#00d957]' },
+                { label: 'Pendientes', value: repsMetricas.filter(r => r.estado === 'Pendiente').length, color: 'text-yellow-400' },
+                { label: 'Entregados', value: repsMetricas.filter(r => r.estado === 'Entregado').length, color: 'text-[#00c347]' },
+                { label: 'Facturación total', value: formatoMetrica(repsMetricas.reduce((a,r)=>a+Number(r.costo||0),0)), color: 'text-blue-400' },
+                { label: 'Total cobrado', value: formatoMetrica(repsMetricas.reduce((a,r)=>a+Number(r.entrega||0),0)), color: 'text-[#00d957]' },
+                { label: 'Saldo pendiente', value: formatoMetrica(repsMetricas.reduce((a,r)=>a+Number(r.saldo||0),0)), color: 'text-red-400' },
+                { label: 'Promedio por reparación', value: formatoMetrica(repsMetricas.length ? repsMetricas.reduce((a,r)=>a+Number(r.costo||0),0)/repsMetricas.length : 0), color: 'text-purple-400' },
+                { label: 'Equipo más reparado', value: equiposData[0]?.[0] || 'Sin datos', color: 'text-[#00d957]', small: true },
+                { label: 'Aprobación de presupuestos', value: presupuestoMetricas[0]+presupuestoMetricas[1] ? `${Math.round(100*presupuestoMetricas[0]/(presupuestoMetricas[0]+presupuestoMetricas[1]))}%` : 'Sin respuestas', color: 'text-[#00d957]', small: true },
               ].map((stat) => (
                 <div key={stat.label} className={`${t.card} border rounded-2xl p-5`}>
                   <p className={`text-xs ${t.subtext} font-medium mb-3 uppercase tracking-wider`}>{stat.label}</p>
@@ -1915,14 +1885,14 @@ export default function Home() {
 
             {/* Gráficas */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-6">
-              {/* Ingresos por mes */}
+              {/* Evolución de ingresos */}
               <div className={`${t.card} border rounded-2xl p-5`}>
-                <p className={`text-xs ${t.subtext} font-medium mb-1 uppercase tracking-wider`}>Ingresos por mes</p>
+                <p className={`text-xs ${t.subtext} font-medium mb-1 uppercase tracking-wider`}>Evolución de ingresos</p>
                 <div className="flex gap-4 mb-3">
                   <span className="flex items-center gap-1.5 text-xs text-white"><span className="inline-block w-2.5 h-2.5 rounded-sm bg-blue-400"></span>Facturado</span>
                   <span className="flex items-center gap-1.5 text-xs text-white"><span className="inline-block w-2.5 h-2.5 rounded-sm bg-[#00c347]"></span>Cobrado</span>
                 </div>
-                <div style={{position:'relative', height:'180px'}}>
+                <div style={{position:'relative', height:'240px'}}>
                   <canvas id="chartMeses"></canvas>
                 </div>
               </div>
@@ -1937,7 +1907,7 @@ export default function Home() {
                     </span>
                   ))}
                 </div>
-                <div style={{position:'relative', height:'180px'}}>
+                <div style={{position:'relative', height:'240px'}}>
                   <canvas id="chartEstados"></canvas>
                 </div>
               </div>
@@ -1950,6 +1920,11 @@ export default function Home() {
               </div>
             </div>
 
+            <div className={`${t.card} border rounded-2xl p-5 mt-4`}>
+              <p className={`text-xs ${t.subtext} font-medium mb-4 uppercase tracking-wider`}>Respuesta de presupuestos</p>
+              <div className="flex h-3 rounded-full overflow-hidden bg-slate-700">{presupuestoMetricas.map((n,i)=><div key={i} style={{flex:n,backgroundColor:['#00c347','#ef4444','#eab308'][i]}} />)}</div>
+              <div className="grid grid-cols-3 gap-2 mt-4">{['Aprobados','Rechazados','Pendientes'].map((l,i)=><div key={l}><p className={`text-xs ${t.subtext}`}>{l}</p><p className="text-xl font-bold" style={{color:['#00c347','#ef4444','#eab308'][i]}}>{presupuestoMetricas[i]}</p></div>)}</div>
+            </div>
             {/* ── Finanzas Pro ── */}
             {(() => {
               const esPro = config.is_admin || (typeof window !== 'undefined' && localStorage.getItem('megabyte_is_admin') === 'true') || suscripcionActual?.plan === 'pro';
@@ -2829,8 +2804,8 @@ export default function Home() {
                   </div>
 
                   <div className={`${t.card} border rounded-2xl p-5`}>
-                    <p className={`text-xs ${t.subtext} font-medium mb-3 uppercase tracking-wider`}>Ventas por mes</p>
-                    <div style={{position:'relative', height:'200px'}}>
+                    <p className={`text-xs ${t.subtext} font-medium mb-3 uppercase tracking-wider`}>Ventas por mes · últimos 12 meses</p>
+                    <div style={{position:'relative', height:'260px'}}>
                       <canvas id="chartVentasMeses"></canvas>
                     </div>
                   </div>
