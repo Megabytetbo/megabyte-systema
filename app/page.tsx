@@ -26,6 +26,7 @@ export default function Home() {
   const [presupuestoImporte, setPresupuestoImporte] = useState('');
   const [presupuestoDetalle, setPresupuestoDetalle] = useState('');
   const [presupuestoAviso, setPresupuestoAviso] = useState('');
+  const [presupuestoAvisoRechazado, setPresupuestoAvisoRechazado] = useState(false);
   const presupuestoEstados = useRef<Record<string,string>>({});
   const presupuestoInicializado = useRef(false);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -951,6 +952,7 @@ export default function Home() {
         const estado = String(r.presupuesto_estado || '');
         nuevos[String(r.id)] = estado;
         if (presupuestoInicializado.current && (estado === 'aprobado' || estado === 'rechazado') && anteriores[String(r.id)] && anteriores[String(r.id)] !== estado) {
+          setPresupuestoAvisoRechazado(estado === 'rechazado');
           setPresupuestoAviso(`${r.cliente || 'Un cliente'} ${estado === 'aprobado' ? 'aprobó' : 'rechazó'} el presupuesto de la orden ${r.orden ?? 'sin número'}`);
           try {
             const audio = new (window.AudioContext || (window as any).webkitAudioContext)();
@@ -3713,7 +3715,7 @@ export default function Home() {
                 </div>
               </div>
             )}
-            {presupuestoAviso && <div role="alert" className="fixed right-4 top-4 z-[10001] max-w-sm rounded-xl border border-green-500 bg-[#122b20] p-4 text-white shadow-2xl"><p className="font-semibold">🔔 Respuesta de presupuesto</p><p className="mt-1 text-sm">{presupuestoAviso}</p><button onClick={() => setPresupuestoAviso('')} className="mt-2 text-sm underline">Cerrar</button></div>}
+            {presupuestoAviso && <div role="alert" className={`fixed right-4 top-4 z-[10001] max-w-sm rounded-xl border ${presupuestoAvisoRechazado ? 'border-red-500 bg-[#2b1215]' : 'border-green-500 bg-[#122b20]'} p-4 text-white shadow-2xl`}><p className="font-semibold">🔔 Respuesta de presupuesto</p><p className="mt-1 text-sm">{presupuestoAviso}</p><button onClick={() => setPresupuestoAviso('')} className="mt-2 text-sm underline">Cerrar</button></div>}
             {/* Modal */}
             {showModal && (
               <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4">
